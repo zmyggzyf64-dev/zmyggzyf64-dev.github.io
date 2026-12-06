@@ -96,6 +96,11 @@ h2{font-size:1.2rem;font-weight:600;margin:0;text-wrap:balance}
 .sbar{display:flex;align-items:center;gap:12px}
 .x{border:1px solid var(--line);background:var(--surface);border-radius:10px;width:44px;height:44px;font-size:1.3rem;line-height:1;flex:none}
 .sbar .bar{flex:1}
+.live{margin:-6px 0 0;font-size:.85rem;color:var(--muted)}
+.live b{font-family:var(--mono);color:var(--ink)}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.dots{font-family:var(--mono);font-size:.95rem;letter-spacing:.15em;color:var(--accent);white-space:nowrap}
+.dots.full{color:var(--ok)}
 .cnt{font-family:var(--mono);font-size:.85rem;color:var(--muted);min-width:56px;text-align:right}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:22px 18px;display:flex;flex-direction:column;gap:16px;min-height:220px}
 .tag{font-size:.78rem;color:var(--muted);margin:0}
@@ -203,14 +208,22 @@ function resolveDir(c,mode){
 }
 
 /* ---------- start / end ---------- */
+function pickDeck(c,p){
+  const size=SIZE[c], by=b=>p.filter(x=>Math.min(boxOf(c,x.id),MASTERED)===b);
+  const fresh=shuffle(by(0)), prog=shuffle(by(1)), done=shuffle(by(2));
+  const deck=prog.slice(0,Math.ceil(size/2));           // second chance for cards answered right once
+  const add=list=>{ for (const x of list){ if (deck.length>=size) break; if (!deck.includes(x)) deck.push(x); } };
+  add(fresh); add(prog); add(done);
+  return deck;
+}
 function startSession(){
   const c=S.cat, cfg=cfgOf(c), {p}=poolOf(c);
   if (!p.length) return;
   const mode = c==='q' ? 'cards' : cfg.mode;
-  const deck = p.map(x=>({x, k:boxOf(c,x.id)+Math.random()*1.6})).sort((a,b)=>a.k-b.k).slice(0,SIZE[c]).map(o=>o.x);
+  const deck = pickDeck(c,p);
   const queue = shuffle(deck).map(x=>({it:x, d:resolveDir(c,mode), first:true}));
   S.view='session';
-  S.sess = {c, mode, queue, i:0, revealed:false, answered:null, ok:0, total:0, miss:[], opts:null, text:''};
+  S.sess = {c, mode, start:stats(c).m, queue, i:0, revealed:false, answered:null, ok:0, total:0, miss:[], opts:null, text:''};
   render(); $app.scrollTop=0;
 }
 function next(){
@@ -274,7 +287,7 @@ function renderHome(){
     <section class="total" aria-label="Общий прогресс"><div class="row"><b>${pct(M,N)}%</b><span>выучено: ${M} из ${N}</span></div>
       <div class="bar ${M===N?'ok':''}"><i style="width:${pct(M,N)}%"></i></div></section>
     ${cards}
-    <p class="note">Карточка считается выученной после двух верных ответов подряд. Прогресс хранится в этом браузере на этом устройстве.</p>
+    <p class="note">Карточка выучена, когда вы верно ответили на неё дважды (два кружка ●●). После первого «знал» она вернётся в следующем раунде. Прогресс хранится в этом браузере на этом устройстве.</p>
     <button class="linkbtn" data-act="reset">${S.confirmReset?'Нажмите ещё раз, чтобы стереть прогресс':'Сбросить прогресс'}</button>
   </div>`;
 }
@@ -314,13 +327,18 @@ function renderSetup(){
 function sessionHead(){
   const s=S.sess;
   return `<div class="sbar"><button class="x" data-act="exit" aria-label="Выйти из тренировки">×</button>
-    <div class="bar"><i style="width:${pct(s.i,s.queue.length)}%"></i></div><span class="cnt">${s.i+1} / ${s.queue.length}</span></div>`;
+    <div class="bar"><i style="width:${pct(s.i,s.queue.length)}%"></i></div><span class="cnt">${s.i+1} / ${s.queue.length}</span></div>
+    <p class="live">Выучено в разделе: <b>${stats(s.c).m}</b> из ${stats(s.c).n}</p>`;
 }
 function renderSession(){
   const s=S.sess, e=s.queue[s.i], c=s.c;
   if (s.mode==='cards') return renderCard(s,e,c);
   if (s.mode==='quiz') return renderQuiz(s,e,c);
   return renderType(s,e,c);
+}
+function tagRow(text,c,it){
+  const b=Math.min(boxOf(c,it.id),MASTERED);
+  return `<div class="trow"><p class="tag">${esc(text)}</p><span class="dots ${b>=MASTERED?'full':''}" title="Верных ответов: ${b} из ${MASTERED}">${'●'.repeat(b)}${'○'.repeat(MASTERED-b)}</span></div>`;
 }
 function renderCard(s,e,c){
   const v=pa(c,e.it,e.d);
@@ -332,10 +350,10 @@ function renderCard(s,e,c){
   }
   const tag = c==='q' ? v.tag : (c==='tr' ? (e.d==='en'?'Переведите на русский':'Переведите на английский') : (e.d==='td'?'Вспомните определение':'Какой это термин?'));
   $app.innerHTML = `<div class="wrap">${sessionHead()}
-    <article class="card" ${s.revealed?'':'data-act="reveal"'}><p class="tag">${esc(tag)}</p>
+    <article class="card" ${s.revealed?'':'data-act="reveal"'}>${tagRow(tag,c,e.it)}
       <p class="${pcls}">${esc(v.p)}</p>${ans}</article>
     ${s.revealed ? `<div class="btns"><button class="btn bad" data-act="grade" data-ok="0">Не знал</button><button class="btn ok" data-act="grade" data-ok="1">Знал</button></div>
-      <p class="hint">Свайп вправо: знал. Влево: не знал.</p>`
+      <p class="hint">Свайп вправо: знал. Влево: не знал. Два кружка ●● означают, что карточка выучена.</p>`
       : `<button class="btn" data-act="reveal">Показать ответ</button><p class="hint">${c==='q'?'Сначала ответьте вслух.':'Сначала вспомните сами.'}</p>`}
   </div>`;
 }
@@ -360,7 +378,7 @@ function renderQuiz(s,e,c){
   }).join('');
   const done = s.answered!==null;
   $app.innerHTML = `<div class="wrap">${sessionHead()}
-    <article class="card" style="min-height:0"><p class="tag">${tag}</p><p class="${pcls}">${esc(v.p)}</p></article>
+    <article class="card" style="min-height:0">${tagRow(tag,c,e.it)}<p class="${pcls}">${esc(v.p)}</p></article>
     <div class="opts">${opts}</div>
     ${done?`<button class="btn" data-act="next">${s.i+1>=s.queue.length?'Результат':'Дальше'}</button>`:''}
   </div>`;
@@ -373,7 +391,7 @@ function renderType(s,e,c){
   if (r==='near') verdict=`<div class="verdict ok">Почти верно, засчитано. Пишется так:<span class="mono">${esc(v.a)}</span></div>`;
   if (r==='bad') verdict=`<div class="verdict bad">Правильный ответ:<span class="mono">${esc(v.a)}</span></div>`;
   $app.innerHTML = `<div class="wrap">${sessionHead()}
-    <article class="card" style="min-height:0"><p class="tag">Введите по-английски</p><p class="prompt">${esc(v.p)}</p>
+    <article class="card" style="min-height:0">${tagRow('Введите по-английски',c,e.it)}<p class="prompt">${esc(v.p)}</p>
       <input id="ans" class="field" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="английский термин" value="${esc(s.text)}" ${r?'disabled':''}></article>
     ${verdict}
     ${r ? `<button class="btn" data-act="next">${s.i+1>=s.queue.length?'Результат':'Дальше'}</button>`
@@ -390,7 +408,7 @@ function renderResult(){
     return `<li><b class="${v.pm?'mono':''}">${esc(cut(v.p))}</b><span class="${v.am?'mono':''}">${esc(cut(v.a))}</span></li>`; }).join('');
   $app.innerHTML = `<div class="wrap">
     <header><p class="label">Раунд завершён</p><div class="score">${s.ok} / ${s.total}</div>
-      <p class="sub">Выучено в разделе: ${st.m} из ${st.n}</p></header>
+      <p class="sub">Выучено в разделе: ${st.m} из ${st.n}${st.m>s.start?` (+${st.m-s.start} за этот раунд)`:''}</p></header>
     ${s.miss.length?`<section><p class="label">Ошибки</p><ul class="miss">${miss}</ul></section>`:'<p class="note">Без ошибок. Так держать.</p>'}
     <div class="btns"><button class="btn ghost" data-act="back">В меню</button><button class="btn" data-act="again">Ещё раунд</button></div>
   </div>`;
