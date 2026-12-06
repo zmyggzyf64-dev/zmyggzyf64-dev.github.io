@@ -151,12 +151,13 @@ const CATS = {
   df:{name:'Определения', short:'Термины', desc:'Определения по 9 темам'},
   q:{name:'Вопросы КМ-3', short:'Вопросы', desc:'68 вопросов с эталонными ответами'}
 };
-const MASTERED = 2;
+let MASTERED = 1;
 const $app = document.getElementById('app'), $nav = document.getElementById('nav');
 
 /* ---------- storage (works without localStorage) ---------- */
 let store = {box:{}, cfg:{}};
 try { const raw = localStorage.getItem('km3-v1'); if (raw) store = Object.assign(store, JSON.parse(raw)); } catch(e){}
+MASTERED = store.need===2 ? 2 : 1;
 function save(){ try { localStorage.setItem('km3-v1', JSON.stringify(store)); } catch(e){} }
 const bk = (c,id) => c+':'+id;
 const boxOf = (c,id) => store.box[bk(c,id)] || 0;
@@ -287,7 +288,8 @@ function renderHome(){
     <section class="total" aria-label="Общий прогресс"><div class="row"><b>${pct(M,N)}%</b><span>выучено: ${M} из ${N}</span></div>
       <div class="bar ${M===N?'ok':''}"><i style="width:${pct(M,N)}%"></i></div></section>
     ${cards}
-    <p class="note">Карточка выучена, когда вы верно ответили на неё дважды (два кружка ●●). После первого «знал» она вернётся в следующем раунде. Прогресс хранится в этом браузере на этом устройстве.</p>
+    <section><p class="label">Карточка считается выученной после</p>${seg('need',[['1','1 верного ответа'],['2','2 верных ответов']],String(MASTERED))}</section>
+    <p class="note">Кружок ● на карточке означает «выучено». Ответ «не знал» снова обнуляет карточку. Прогресс хранится в этом браузере на этом устройстве.</p>
     <button class="linkbtn" data-act="reset">${S.confirmReset?'Нажмите ещё раз, чтобы стереть прогресс':'Сбросить прогресс'}</button>
   </div>`;
 }
@@ -353,7 +355,7 @@ function renderCard(s,e,c){
     <article class="card" ${s.revealed?'':'data-act="reveal"'}>${tagRow(tag,c,e.it)}
       <p class="${pcls}">${esc(v.p)}</p>${ans}</article>
     ${s.revealed ? `<div class="btns"><button class="btn bad" data-act="grade" data-ok="0">Не знал</button><button class="btn ok" data-act="grade" data-ok="1">Знал</button></div>
-      <p class="hint">Свайп вправо: знал. Влево: не знал. Два кружка ●● означают, что карточка выучена.</p>`
+      <p class="hint">Свайп вправо: знал. Влево: не знал. Закрашенный кружок ● означает, что карточка выучена.</p>`
       : `<button class="btn" data-act="reveal">Показать ответ</button><p class="hint">${c==='q'?'Сначала ответьте вслух.':'Сначала вспомните сами.'}</p>`}
   </div>`;
 }
@@ -420,7 +422,9 @@ function act(a, d){
   switch(a){
     case 'tab': if (d.k==='home') go('home'); else go('setup', d.k); break;
     case 'open': go('setup', d.c); break;
-    case 'set': cfgOf(S.cat)[d.n]=d.v; save(); render(); break;
+    case 'set':
+      if (d.n==='need'){ store.need=+d.v; MASTERED=store.need===2?2:1; save(); render(); break; }
+      cfgOf(S.cat)[d.n]=d.v; save(); render(); break;
     case 'toggleNew': { const cfg=cfgOf(S.cat); cfg.onlyNew=!cfg.onlyNew; save(); render(); break; }
     case 'start': case 'again': startSession(); break;
     case 'back': go('setup', S.cat); break;
